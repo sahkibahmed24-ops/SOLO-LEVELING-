@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#0b0718" />
+  <title>SHADOW KING — 2D Pixel Action RPG</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-wrapper">
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="hud" class="hud hidden">
+      <div class="hud-left">
+        <div class="portrait-frame">
+          <div class="portrait-glow"></div>
+          <span class="lvl-badge" id="hudLevel">LV.1</span>
+        </div>
+        <div class="bars">
+          <div class="bar-row">
+            <span class="bar-label">HP</span>
+            <div class="bar-track"><div class="bar-fill hp" id="hpFill" style="width: 100%"></div></div>
+            <span class="bar-val" id="hpText">100/100</span>
+          </div>
+          <div class="bar-row">
+            <span class="bar-label">MP</span>
+            <div class="bar-track"><div class="bar-fill mp" id="mpFill" style="width: 100%"></div></div>
+            <span class="bar-val" id="mpText">60/60</span>
+          </div>
+          <div class="bar-row">
+            <span class="bar-label">XP</span>
+            <div class="bar-track"><div class="bar-fill xp" id="xpFill" style="width: 0%"></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="hud-right">
+        <button id="btnPause" class="icon-btn" title="Pause">II</button>
+      </div>
+    </div>
+
+    <div id="mainMenu" class="overlay">
+      <div class="menu-box">
+        <div class="title-glow">
+          <h1 class="game-title">SHADOW KING</h1>
+          <p class="subtitle">2D Pixel Action RPG</p>
+        </div>
+        <div class="menu-buttons">
+          <button id="btnNewGame" class="menu-btn primary">NEW GAME</button>
+          <button id="btnContinue" class="menu-btn" disabled>CONTINUE</button>
+          <button id="btnSettings" class="menu-btn">SETTINGS</button>
+          <button id="btnCredits" class="menu-btn">CREDITS</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="pauseMenu" class="overlay hidden">
+      <div class="menu-box small">
+        <h2 class="panel-title">PAUSED</h2>
+        <div class="menu-buttons">
+          <button id="btnResume" class="menu-btn primary">RESUME</button>
+          <button id="btnReturnMenu" class="menu-btn">MAIN MENU</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="settingsMenu" class="overlay hidden">
+      <div class="menu-box small">
+        <h2 class="panel-title">SETTINGS</h2>
+        <div class="setting-row">
+          <label for="joystickSens">Joystick Sensitivity</label>
+          <input type="range" id="joystickSens" min="0.5" max="1.8" step="0.1" value="1.0" />
+        </div>
+        <div class="setting-row">
+          <label for="showTouch">Show Touch Controls</label>
+          <input type="checkbox" id="showTouch" checked />
+        </div>
+        <div class="menu-buttons">
+          <button id="btnCloseSettings" class="menu-btn primary">BACK</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="creditsMenu" class="overlay hidden">
+      <div class="menu-box small">
+        <h2 class="panel-title">CREDITS</h2>
+        <p class="credits-text">
+          <strong>SHADOW KING</strong><br />
+          Original Dark-Fantasy Pixel RPG<br /><br />
+          Engine: HTML5 Canvas + Vanilla JS<br />
+          Designed for Android &amp; GitHub Pages
+        </p>
+        <div class="menu-buttons">
+          <button id="btnCloseCredits" class="menu-btn primary">BACK</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="touchControls" class="touch-controls hidden">
+      <div id="joystickZone" class="joystick-zone">
+        <div class="joystick-base">
+          <div id="joystickKnob" class="joystick-knob"></div>
+        </div>
+      </div>
+
+      <div class="action-zone">
+        <div class="skill-row">
+          <button class="touch-btn skill" data-action="skill1">Q</button>
+          <button class="touch-btn skill" data-action="skill2">E</button>
+          <button class="touch-btn skill" data-action="skill3">R</button>
+        </div>
+        <div class="combat-row">
+          <button class="touch-btn dash" data-action="dash">DASH</button>
+          <button class="touch-btn heavy" data-action="heavy">HVY</button>
+          <button class="touch-btn attack" data-action="attack">ATK</button>
+          <button class="touch-btn jump" data-action="jump">JMP</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="debugBadge" class="debug-badge">STAGE 1 • FPS: 60</div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
