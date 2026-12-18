@@ -1,7 +1,27 @@
 (() => {
   'use strict';
 
-  const CFG = window.GAME_CONFIG;
+  const CFG = window.GAME_CONFIG || {
+    virtualWidth: 640,
+    virtualHeight: 360, // Exact 16:9
+    gravity: 1200,
+    groundY: 292,
+    saveKey: 'shadow_king_save_v1',
+    colors: {
+      skyTop: '#070414',
+      skyMid: '#180c3a',
+      skyBottom: '#2b1358',
+      moon: '#f3e8ff',
+      groundTop: '#2a1a4f',
+      groundBody: '#100921'
+    }
+  };
+
+  CFG.virtualWidth = 640;
+  CFG.virtualHeight = 360;
+  CFG.groundY = 292;
+
+  const frame = document.getElementById('game-frame');
   const canvas = document.getElementById('gameCanvas');
   const ctx = canvas.getContext('2d');
 
@@ -21,14 +41,16 @@
     fpsTimer: 0,
     frameCount: 0,
     time: 0,
-    joystickSensitivity: 1.0,
+    joystickSensitivity: 1.1,
     showTouch: true,
-    cameraX: 0
+    cameraX: 0,
+    slashTimer: 0,
+    slashHeavy: false,
+    dashTimer: 0
   };
 
   const input = {
     moveX: 0,
-    moveY: 0,
     jump: false,
     attack: false,
     heavy: false,
@@ -39,29 +61,30 @@
     keys: {}
   };
 
-  const previewHero = {
-    x: 200,
-    y: CFG.groundY - 40,
+  const hero = {
+    x: 160,
+    y: CFG.groundY - 46,
     vx: 0,
     vy: 0,
-    w: 22,
-    h: 40,
+    w: 24,
+    h: 46,
     facing: 1,
     grounded: true
   };
 
-  const particles = Array.from({ length: 28 }, () => ({
+  const particles = Array.from({ length: 32 }, () => ({
     x: Math.random() * CFG.virtualWidth,
     y: Math.random() * CFG.groundY,
     r: 1 + Math.random() * 2,
-    speed: 8 + Math.random() * 18,
+    speed: 10 + Math.random() * 18,
     alpha: 0.25 + Math.random() * 0.55
   }));
 
   function resizeCanvas() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const rect = frame.getBoundingClientRect();
+    const w = Math.max(1, Math.floor(rect.width));
+    const h = Math.max(1, Math.floor(rect.height));
     canvas.width = Math.floor(w * dpr);
     canvas.height = Math.floor(h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -70,8 +93,7 @@
 
   function checkSaveData() {
     try {
-      const saved = localStorage.getItem(CFG.saveKey);
-      btnContinue.disabled = !saved;
+      btnContinue.disabled = !localStorage.getItem(CFG.saveKey);
     } catch {
       btnContinue.disabled = true;
     }
@@ -87,9 +109,7 @@
 
   document.getElementById('btnNewGame').addEventListener('click', () => showScreen('playing'));
   btnContinue.addEventListener('click', () => showScreen('playing'));
-  document.getElementById('btnPause').addEventListener('click', () => {
-    if (state.mode === 'playing') showScreen('paused');
-  });
+  document.getElementById('btnPause').addEventListener('click', () => state.mode === 'playing' && showScreen('paused'));
   document.getElementById('btnResume').addEventListener('click', () => showScreen('playing'));
   document.getElementById('btnReturnMenu').addEventListener('click', () => showScreen('menu'));
 
@@ -101,7 +121,6 @@
   document.getElementById('joystickSens').addEventListener('input', (e) => {
     state.joystickSensitivity = parseFloat(e.target.value);
   });
-
   document.getElementById('showTouch').addEventListener('change', (e) => {
     state.showTouch = e.target.checked;
     if (state.mode === 'playing') {
@@ -110,37 +129,26 @@
   });
 
   window.addEventListener('keydown', (e) => {
-    const code = e.code;
-    input.keys[code] = true;
-    if (code === 'Escape' && state.mode !== 'menu') {
+    input.keys[e.code] = true;
+    if (e.code === 'Escape' && state.mode !== 'menu') {
       showScreen(state.mode === 'playing' ? 'paused' : 'playing');
     }
-    if (code === 'Space') input.jump = true;
-    if (code === 'KeyJ') input.attack = true;
-    if (code === 'KeyK') input.heavy = true;
-    if (code === 'ShiftLeft' || code === 'ShiftRight') input.dash = true;
-    if (code === 'KeyQ') input.skill1 = true;
-    if (code === 'KeyE') input.skill2 = true;
-    if (code === 'KeyR') input.skill3 = true;
+    if (e.code === 'Space') input.jump = true;
+    if (e.code === 'KeyJ') triggerAttack(false);
+    if (e.code === 'KeyK') triggerAttack(true);
+    if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') triggerDash();
   });
 
   window.addEventListener('keyup', (e) => {
-    const code = e.code;
-    input.keys[code] = false;
-    if (code === 'Space') input.jump = false;
-    if (code === 'KeyJ') input.attack = false;
-    if (code === 'KeyK') input.heavy = false;
-    if (code === 'ShiftLeft' || code === 'ShiftRight') input.dash = false;
-    if (code === 'KeyQ') input.skill1 = false;
-    if (code === 'KeyE') input.skill2 = false;
-    if (code === 'KeyR') input.skill3 = false;
+    input.keys[e.code] = false;
+    if (e.code === 'Space') input.jump = false;
   });
 
+  // Joystick
   const joyZone = document.getElementById('joystickZone');
   const joyKnob = document.getElementById('joystickKnob');
   let joyTouchId = null;
   let joyOrigin = { x: 0, y: 0 };
-  const joyMaxRadius = 38;
 
   joyZone.addEventListener('touchstart', (e) => {
     e.preventDefault();
@@ -148,14 +156,15 @@
     joyTouchId = t.identifier;
     const rect = joyZone.getBoundingClientRect();
     joyOrigin = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-    updateJoystick(t.clientX, t.clientY);
+    updateJoystick(t.clientX, t.clientY, rect.width * 0.35);
   }, { passive: false });
 
   window.addEventListener('touchmove', (e) => {
     if (joyTouchId === null) return;
+    const maxR = joyZone.getBoundingClientRect().width * 0.35;
     for (const t of e.changedTouches) {
       if (t.identifier === joyTouchId) {
-        updateJoystick(t.clientX, t.clientY);
+        updateJoystick(t.clientX, t.clientY, maxR);
         break;
       }
     }
@@ -167,23 +176,33 @@
         joyTouchId = null;
         joyKnob.style.transform = 'translate(0px, 0px)';
         input.moveX = 0;
-        input.moveY = 0;
         break;
       }
     }
   });
 
-  function updateJoystick(clientX, clientY) {
-    let dx = (clientX - joyOrigin.x) * state.joystickSensitivity;
-    let dy = (clientY - joyOrigin.y) * state.joystickSensitivity;
+  function updateJoystick(cx, cy, maxR) {
+    let dx = (cx - joyOrigin.x) * state.joystickSensitivity;
+    let dy = (cy - joyOrigin.y) * state.joystickSensitivity;
     const dist = Math.hypot(dx, dy);
-    if (dist > joyMaxRadius) {
-      dx = (dx / dist) * joyMaxRadius;
-      dy = (dy / dist) * joyMaxRadius;
+    if (dist > maxR) {
+      dx = (dx / dist) * maxR;
+      dy = (dy / dist) * maxR;
     }
     joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
-    input.moveX = dx / joyMaxRadius;
-    input.moveY = dy / joyMaxRadius;
+    input.moveX = dx / maxR;
+  }
+
+  function triggerAttack(heavy) {
+    state.slashTimer = heavy ? 0.24 : 0.16;
+    state.slashHeavy = heavy;
+  }
+
+  function triggerDash() {
+    if (state.dashTimer <= 0) {
+      state.dashTimer = 0.18;
+      hero.x += hero.facing * 42;
+    }
   }
 
   document.querySelectorAll('.touch-btn').forEach((btn) => {
@@ -191,48 +210,53 @@
     btn.addEventListener('touchstart', (e) => {
       e.preventDefault();
       btn.classList.add('active');
-      input[action] = true;
+      if (action === 'jump') input.jump = true;
+      if (action === 'attack') triggerAttack(false);
+      if (action === 'heavy') triggerAttack(true);
+      if (action === 'dash') triggerDash();
+      if (action === 'skill1' || action === 'skill2' || action === 'skill3') triggerAttack(true);
     }, { passive: false });
+
     btn.addEventListener('touchend', (e) => {
       e.preventDefault();
       btn.classList.remove('active');
-      input[action] = false;
+      if (action === 'jump') input.jump = false;
     }, { passive: false });
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && state.mode === 'playing') {
-      showScreen('paused');
-    }
+    if (document.hidden && state.mode === 'playing') showScreen('paused');
   });
 
   function update(dt) {
     state.time += dt;
+    if (state.slashTimer > 0) state.slashTimer = Math.max(0, state.slashTimer - dt);
+    if (state.dashTimer > 0) state.dashTimer = Math.max(0, state.dashTimer - dt);
 
     let mx = input.moveX;
     if (input.keys['KeyA'] || input.keys['ArrowLeft']) mx = -1;
     if (input.keys['KeyD'] || input.keys['ArrowRight']) mx = 1;
 
-    const speed = input.dash ? 310 : 185;
-    previewHero.vx = mx * speed;
-    if (Math.abs(mx) > 0.1) previewHero.facing = mx > 0 ? 1 : -1;
+    const speed = state.dashTimer > 0 ? 340 : 190;
+    hero.vx = mx * speed;
+    if (Math.abs(mx) > 0.12) hero.facing = mx > 0 ? 1 : -1;
 
-    if (input.jump && previewHero.grounded) {
-      previewHero.vy = -420;
-      previewHero.grounded = false;
+    if (input.jump && hero.grounded) {
+      hero.vy = -430;
+      hero.grounded = false;
     }
 
-    previewHero.vy += CFG.gravity * dt;
-    previewHero.x += previewHero.vx * dt;
-    previewHero.y += previewHero.vy * dt;
+    hero.vy += CFG.gravity * dt;
+    hero.x += hero.vx * dt;
+    hero.y += hero.vy * dt;
 
-    if (previewHero.y >= CFG.groundY - previewHero.h) {
-      previewHero.y = CFG.groundY - previewHero.h;
-      previewHero.vy = 0;
-      previewHero.grounded = true;
+    if (hero.y >= CFG.groundY - hero.h) {
+      hero.y = CFG.groundY - hero.h;
+      hero.vy = 0;
+      hero.grounded = true;
     }
 
-    previewHero.x = Math.max(20, Math.min(CFG.virtualWidth - 40, previewHero.x));
+    hero.x = Math.max(24, Math.min(CFG.virtualWidth - 48, hero.x));
 
     for (const p of particles) {
       p.y -= p.speed * dt;
@@ -244,18 +268,12 @@
   }
 
   function render() {
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const scale = Math.max(vw / CFG.virtualWidth, vh / CFG.virtualHeight);
-    const offsetX = (vw - CFG.virtualWidth * scale) / 2;
-    const offsetY = (vh - CFG.virtualHeight * scale) / 2;
-
-    ctx.fillStyle = '#070412';
-    ctx.fillRect(0, 0, vw, vh);
+    const rect = frame.getBoundingClientRect();
+    const scaleX = rect.width / CFG.virtualWidth;
+    const scaleY = rect.height / CFG.virtualHeight;
 
     ctx.save();
-    ctx.translate(offsetX, offsetY);
-    ctx.scale(scale, scale);
+    ctx.scale(scaleX, scaleY);
 
     const grad = ctx.createLinearGradient(0, 0, 0, CFG.groundY);
     grad.addColorStop(0, CFG.colors.skyTop);
@@ -264,69 +282,70 @@
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, CFG.virtualWidth, CFG.groundY);
 
-    ctx.fillStyle = 'rgba(233, 213, 255, 0.16)';
+    // Moon
+    ctx.fillStyle = 'rgba(168, 85, 247, 0.22)';
     ctx.beginPath();
-    ctx.arc(510, 74, 38, 0, Math.PI * 2);
+    ctx.arc(520, 72, 34, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = CFG.colors.moon;
     ctx.beginPath();
-    ctx.arc(510, 74, 24, 0, Math.PI * 2);
+    ctx.arc(520, 72, 20, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = '#140b2d';
-    ctx.fillRect(140, 150, 110, 150);
-    ctx.fillRect(160, 110, 26, 40);
-    ctx.fillRect(204, 120, 22, 30);
-    ctx.fillRect(380, 175, 160, 125);
-    ctx.fillRect(420, 130, 30, 45);
+    // Castle Silhouettes
+    ctx.fillStyle = '#130a2b';
+    ctx.fillRect(90, 170, 95, 122);
+    ctx.fillRect(112, 130, 22, 40);
+    ctx.fillRect(390, 185, 150, 107);
+    ctx.fillRect(435, 140, 28, 45);
 
+    // Particles
     for (const p of particles) {
-      ctx.fillStyle = `rgba(168, 85, 247, ${p.alpha})`;
+      ctx.fillStyle = `rgba(192, 132, 252, ${p.alpha})`;
       ctx.fillRect(Math.floor(p.x), Math.floor(p.y), Math.ceil(p.r), Math.ceil(p.r));
     }
 
+    // Ground
     ctx.fillStyle = CFG.colors.groundBody;
     ctx.fillRect(0, CFG.groundY, CFG.virtualWidth, CFG.virtualHeight - CFG.groundY);
     ctx.fillStyle = CFG.colors.groundTop;
     ctx.fillRect(0, CFG.groundY, CFG.virtualWidth, 8);
-    ctx.fillStyle = 'rgba(168, 85, 247, 0.45)';
+    ctx.fillStyle = '#a855f7';
     ctx.fillRect(0, CFG.groundY, CFG.virtualWidth, 2);
 
-    drawPreviewHero(ctx, previewHero);
-    ctx.restore();
-  }
+    // Hero (Sung Jin-Woo 16:9 Pixel Silhouette)
+    const x = Math.floor(hero.x);
+    const y = Math.floor(hero.y);
+    const bob = hero.grounded && Math.abs(hero.vx) > 5 ? Math.sin(state.time * 16) * 2 : 0;
 
-  function drawPreviewHero(c, h) {
-    const x = Math.floor(h.x);
-    const y = Math.floor(h.y);
+    ctx.fillStyle = 'rgba(124, 58, 237, 0.35)';
+    ctx.fillRect(x - 4, y - 4, hero.w + 8, hero.h + 6);
 
-    c.fillStyle = 'rgba(124, 58, 237, 0.32)';
-    c.fillRect(x - 4, y - 4, h.w + 8, h.h + 6);
+    ctx.fillStyle = '#0d081c';
+    ctx.fillRect(x + 2, y + 14 + bob, 20, 22);
+    ctx.fillStyle = '#7c3aed';
+    ctx.fillRect(x + 2, y + 14 + bob, 2, 22);
+    ctx.fillRect(x + 20, y + 14 + bob, 2, 22);
 
-    c.fillStyle = '#0f0b1f';
-    c.fillRect(x + 3, y + 12, 16, 20);
-    c.fillStyle = '#6d28d9';
-    c.fillRect(x + 3, y + 12, 2, 20);
-    c.fillRect(x + 17, y + 12, 2, 20);
+    ctx.fillStyle = '#1d1338';
+    ctx.fillRect(x + 4, y + 36, 6, 10);
+    ctx.fillRect(x + 14, y + 36, 6, 10);
 
-    c.fillStyle = '#191230';
-    c.fillRect(x + 4, y + 32, 5, 8);
-    c.fillRect(x + 13, y + 32, 5, 8);
+    ctx.fillStyle = '#f5d0b5';
+    ctx.fillRect(x + 6, y + 5 + bob, 12, 9);
+    ctx.fillStyle = '#090612';
+    ctx.fillRect(x + 4, y + bob, 16, 6);
 
-    c.fillStyle = '#f5d0b5';
-    c.fillRect(x + 6, y + 4, 10, 9);
-    c.fillStyle = '#0b0816';
-    c.fillRect(x + 4, y, 14, 6);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(hero.facing > 0 ? x + 13 : x + 8, y + 8 + bob, 3, 2);
 
-    c.fillStyle = '#38bdf8';
-    const eyeX = h.facing > 0 ? x + 12 : x + 7;
-    c.fillRect(eyeX, y + 7, 3, 2);
-
-    if (input.attack || input.heavy) {
-      c.fillStyle = input.heavy ? 'rgba(168, 85, 247, 0.85)' : 'rgba(56, 189, 248, 0.85)';
-      const sx = h.facing > 0 ? x + h.w : x - 28;
-      c.fillRect(sx, y + 8, 28, input.heavy ? 18 : 10);
+    if (state.slashTimer > 0) {
+      ctx.fillStyle = state.slashHeavy ? 'rgba(168, 85, 247, 0.88)' : 'rgba(56, 189, 248, 0.88)';
+      const sx = hero.facing > 0 ? x + hero.w : x - 34;
+      ctx.fillRect(sx, y + 10, 34, state.slashHeavy ? 22 : 12);
     }
+
+    ctx.restore();
   }
 
   function loop(timestamp) {
@@ -338,19 +357,18 @@
     state.fpsTimer += dt;
     if (state.fpsTimer >= 0.5) {
       state.fps = Math.round(state.frameCount / state.fpsTimer);
-      debugBadge.textContent = `STAGE 1 • FPS: ${state.fps}`;
+      debugBadge.textContent = `16:9 • FPS: ${state.fps}`;
       state.frameCount = 0;
       state.fpsTimer = 0;
     }
 
-    if (state.mode === 'playing') {
-      update(dt);
-    }
+    if (state.mode === 'playing') update(dt);
     render();
     requestAnimationFrame(loop);
   }
 
   window.addEventListener('resize', resizeCanvas);
+  window.addEventListener('orientationchange', () => setTimeout(resizeCanvas, 150));
   resizeCanvas();
   checkSaveData();
   requestAnimationFrame(loop);
